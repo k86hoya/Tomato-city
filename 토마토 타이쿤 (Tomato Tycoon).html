@@ -1,0 +1,1300 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>토마토 타이쿤 (Tomato Tycoon)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans KR & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;900&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Noto Sans KR', 'Inter', sans-serif;
+      background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 50%, #fefce8 100%);
+      color: #1f2937;
+      user-select: none;
+    }
+    /* Custom scrollbar for clean UI */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+    /* SimCity-like Grid Tile styling */
+    .farm-grid {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .plot-tile {
+      aspect-ratio: 1 / 1;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .plot-tile:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 16px -4px rgba(0, 0, 0, 0.12);
+      z-index: 10;
+    }
+    .plot-soil {
+      background: linear-gradient(145deg, #a16207 0%, #854d0e 100%);
+    }
+    .plot-planted {
+      background: linear-gradient(145deg, #78350f 0%, #451a03 100%);
+    }
+    .plot-flowering {
+      background: linear-gradient(145deg, #166534 0%, #14532d 100%);
+    }
+    .plot-harvest {
+      background: linear-gradient(145deg, #15803d 0%, #166534 100%);
+      box-shadow: 0 0 0 2px #ef4444 inset;
+    }
+    .plot-locked {
+      background: repeating-linear-gradient(
+        45deg,
+        #e2e8f0,
+        #e2e8f0 6px,
+        #cbd5e1 6px,
+        #cbd5e1 12px
+      );
+    }
+    @keyframes pulse-soft {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.12); }
+    }
+    .harvest-ready-icon {
+      animation: pulse-soft 1.4s infinite ease-in-out;
+    }
+    .toast-enter {
+      animation: slideIn 0.25s ease-out forwards;
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP STATUS BAR -->
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-emerald-200 shadow-sm">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-red-500 to-rose-600 flex items-center justify-center text-2xl shadow-md">🍅</div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-black text-emerald-900 leading-tight tracking-tight">토마토 타이쿤</h1>
+          <p class="text-[11px] text-emerald-700 font-medium">심시티 기반 농업 경영 시뮬레이션</p>
+        </div>
+      </div>
+
+      <!-- Time & Speed Controls -->
+      <div class="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5">
+        <div class="flex flex-col">
+          <div class="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-emerald-950">
+            <span>📅</span>
+            <span id="ui-date">1년 1일 00:00</span>
+          </div>
+          <div class="w-32 sm:w-40 h-1.5 bg-emerald-200 rounded-full overflow-hidden mt-1">
+            <div id="ui-day-progress" class="h-full bg-emerald-600 transition-all duration-100" style="width: 0%;"></div>
+          </div>
+        </div>
+        <div class="h-7 w-px bg-emerald-200 mx-1"></div>
+        <button id="btn-pause" onclick="togglePause()" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 transition">⏸ 정지</button>
+        <div class="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-emerald-200">
+          <button onclick="setSpeed(1)" data-speed="1" class="speed-btn px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-600 text-white">1x</button>
+          <button onclick="setSpeed(5)" data-speed="5" class="speed-btn px-2 py-0.5 rounded text-[11px] font-bold text-emerald-800 hover:bg-emerald-50">5x</button>
+          <button onclick="setSpeed(30)" data-speed="30" class="speed-btn px-2 py-0.5 rounded text-[11px] font-bold text-emerald-800 hover:bg-emerald-50">30x</button>
+        </div>
+      </div>
+
+      <!-- Key Metrics -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs sm:text-sm">
+        <div class="bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5">
+          <div class="text-[10px] font-semibold text-amber-700">보유 자금</div>
+          <div id="ui-cash" class="font-black text-amber-900">10,000,000원</div>
+        </div>
+        <div class="bg-rose-50 border border-rose-200 rounded-xl px-3 py-1.5">
+          <div class="text-[10px] font-semibold text-rose-700">대출 잔액</div>
+          <div id="ui-loan" class="font-black text-rose-900">0원</div>
+        </div>
+        <div class="bg-sky-50 border border-sky-200 rounded-xl px-3 py-1.5">
+          <div class="text-[10px] font-semibold text-sky-700">인력 / 농기계</div>
+          <div id="ui-assets" class="font-bold text-sky-900">인력 0명 · 농기계 0대</div>
+        </div>
+        <button onclick="openNicknameModal()" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-xl px-3 py-1.5 transition">
+          <span class="w-2 h-2 rounded-full" id="ui-online-dot" style="background:#94a3b8;"></span>
+          <span id="ui-nickname" class="font-bold text-slate-700 text-xs">농장주</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- LEFT/CENTER: FARM MAP -->
+    <section class="lg:col-span-7 xl:col-span-7 flex flex-col gap-3">
+      <!-- Farm Header & Quick Tools -->
+      <div class="bg-white rounded-2xl border border-emerald-200 p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-lg">🗺️</span>
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-emerald-950">내 토마토 농장 (8×8 구획)</h2>
+            <p class="text-[11px] text-slate-500">개방 토지: <strong id="ui-unlocked-count" class="text-emerald-700">16</strong> / 64 · 1일(24h) = 현실 60초 (1x 기준)</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button onclick="harvestAllReady()" class="px-3 py-1.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold shadow-sm transition">🧺 수확 가능 전체 수확</button>
+          <button onclick="plantAllEmpty()" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">🌱 빈 토지 일괄 파종</button>
+        </div>
+      </div>
+
+      <!-- Tool Palette Bar -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-sm flex flex-wrap items-center gap-2 text-xs">
+        <span class="font-bold text-slate-600 px-1">작업 도구:</span>
+        <button onclick="setTool('select')" data-tool="select" class="tool-btn px-3 py-1.5 rounded-lg font-bold bg-slate-800 text-white">👆 선택/관리</button>
+        <button onclick="setTool('sow')" data-tool="sow" class="tool-btn px-3 py-1.5 rounded-lg font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">🌱 파종</button>
+        <button onclick="setTool('fertilize')" data-tool="fertilize" class="tool-btn px-3 py-1.5 rounded-lg font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">🧪 비료</button>
+        <button onclick="setTool('harvest')" data-tool="harvest" class="tool-btn px-3 py-1.5 rounded-lg font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">🧺 수확</button>
+
+        <div class="h-5 w-px bg-slate-200 mx-1 hidden sm:block"></div>
+        <div class="flex items-center gap-1.5">
+          <label class="text-slate-500 font-semibold">씨앗:</label>
+          <select id="select-seed" class="border border-slate-300 rounded-lg px-2 py-1 text-xs font-semibold bg-white"></select>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <label class="text-slate-500 font-semibold">비료:</label>
+          <select id="select-fert" class="border border-slate-300 rounded-lg px-2 py-1 text-xs font-semibold bg-white"></select>
+        </div>
+      </div>
+
+      <!-- The 8x8 Isometric-feeling Grid -->
+      <div class="bg-white/90 rounded-2xl border-2 border-emerald-200 p-3 sm:p-4 shadow-md">
+        <div id="farm-grid" class="farm-grid"></div>
+        <!-- Legend -->
+        <div class="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-center gap-3 text-[11px] font-medium text-slate-600">
+          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-amber-800 inline-block"></span> 빈 토지</span>
+          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-amber-950 inline-block"></span> 생육중 (0~40일)</span>
+          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-800 inline-block"></span> 개화/결실 (40~80일)</span>
+          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-600 ring-2 ring-red-500 inline-block"></span> 수확 가능 (80~160일, 4일 주기)</span>
+          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-slate-300 inline-block"></span> 잠김 (클릭 구매)</span>
+        </div>
+      </div>
+
+      <!-- Selected Plot Details Bar -->
+      <div id="plot-inspector" class="bg-white rounded-2xl border border-emerald-200 p-3.5 shadow-sm">
+        <div class="flex items-center justify-between">
+          <div class="text-xs sm:text-sm font-bold text-slate-700" id="inspector-title">구획을 클릭하여 상태를 확인하거나 작업을 실행하세요.</div>
+          <div id="inspector-actions" class="flex items-center gap-2"></div>
+        </div>
+        <div id="inspector-body" class="mt-2 text-xs text-slate-600"></div>
+      </div>
+    </section>
+
+    <!-- RIGHT: TABBED SIDE PANELS -->
+    <aside class="lg:col-span-5 xl:col-span-5 flex flex-col bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden min-h-[600px] lg:max-h-[calc(100vh-110px)]">
+      <!-- Tabs Header -->
+      <div class="grid grid-cols-4 border-b border-slate-200 bg-slate-50 text-xs sm:text-sm font-bold">
+        <button onclick="switchTab('farm')" data-tab="farm" class="tab-btn py-3 px-2 border-b-2 border-emerald-600 text-emerald-800 bg-white">🌾 농장관리</button>
+        <button onclick="switchTab('shop')" data-tab="shop" class="tab-btn py-3 px-2 border-b-2 border-transparent text-slate-600 hover:bg-slate-100">🛒 상점</button>
+        <button onclick="switchTab('bank')" data-tab="bank" class="tab-btn py-3 px-2 border-b-2 border-transparent text-slate-600 hover:bg-slate-100">🏦 은행</button>
+        <button onclick="switchTab('multi')" data-tab="multi" class="tab-btn py-3 px-2 border-b-2 border-transparent text-slate-600 hover:bg-slate-100">🌐 멀티/거래</button>
+      </div>
+
+      <!-- TAB 1: FARM MANAGEMENT (Inventory, Machinery Depreciation, Workers) -->
+      <div id="tab-farm" class="tab-panel flex-1 overflow-y-auto p-4 space-y-4">
+        <!-- Inventory -->
+        <div>
+          <h3 class="text-sm font-bold text-slate-800 mb-2 flex items-center gap-1.5">🎒 보유 인벤토리 (씨앗 / 비료)</h3>
+          <div id="inv-seeds" class="grid grid-cols-2 gap-2 mb-2"></div>
+          <div id="inv-ferts" class="grid grid-cols-2 gap-2"></div>
+        </div>
+
+        <!-- Efficiency Summary -->
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs">
+          <div class="font-bold text-emerald-900 mb-1">⚙️ 작업 효율 요약</div>
+          <div class="flex justify-between text-emerald-800">
+            <span>농기계 작업속도 보너스:</span>
+            <strong id="ui-machinery-bonus">+0%</strong>
+          </div>
+          <div class="flex justify-between text-emerald-800 mt-0.5">
+            <span>자동화 인력 (파종~수확):</span>
+            <strong id="ui-worker-status">미고용</strong>
+          </div>
+        </div>
+
+        <!-- Owned Machinery (10-Year Depreciation) -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-bold text-slate-800">🚜 보유 농기계 (10년 정액 감가상각)</h3>
+            <span class="text-[11px] text-slate-500">잔존가치 기준 판매 가능</span>
+          </div>
+          <div id="owned-machinery-list" class="space-y-2"></div>
+        </div>
+
+        <!-- Active Workers -->
+        <div>
+          <h3 class="text-sm font-bold text-slate-800 mb-2">👨‍🌾 고용 인력 (1년 계약 · 3,000만원)</h3>
+          <div id="owned-workers-list" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <!-- TAB 2: SHOP -->
+      <div id="tab-shop" class="tab-panel hidden flex-1 overflow-y-auto p-4 space-y-5">
+        <div>
+          <h3 class="text-sm font-bold text-slate-800 mb-2">🌱 토마토 씨앗 구매</h3>
+          <div id="shop-seeds" class="space-y-2"></div>
+        </div>
+        <div>
+          <h3 class="text-sm font-bold text-slate-800 mb-2">🧪 비료 구매 (성장속도 향상)</h3>
+          <div id="shop-ferts" class="space-y-2"></div>
+        </div>
+        <div>
+          <h3 class="text-sm font-bold text-slate-800 mb-2">🚜 농기계 구매 (10년 감가상각 적용)</h3>
+          <div id="shop-machinery" class="space-y-2"></div>
+        </div>
+        <div>
+          <h3 class="text-sm font-bold text-slate-800 mb-2">👨‍🌾 인력 고용 (자동 파종·비료·수확)</h3>
+          <div class="bg-sky-50 border border-sky-200 rounded-xl p-3 flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-sm text-sky-950">숙련 농업 인력 (1년 계약)</div>
+              <div class="text-xs text-sky-800 mt-0.5">365일간 파종부터 비료, 수확까지 완전 자동화</div>
+              <div class="text-xs font-bold text-sky-900 mt-1">계약금: 30,000,000원 / 년</div>
+            </div>
+            <button onclick="hireWorker()" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shrink-0 shadow-sm">고용하기</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: BANK -->
+      <div id="tab-bank" class="tab-panel hidden flex-1 overflow-y-auto p-4 space-y-4">
+        <div class="bg-gradient-to-br from-slate-800 to-slate-900 text-white rounded-2xl p-4 shadow-md">
+          <div class="text-xs text-slate-300 font-semibold">농협 농업경영자금 대출</div>
+          <div class="text-2xl font-black mt-1">최대 500,000,000원 (5억)</div>
+          <div class="mt-3 grid grid-cols-3 gap-2 text-center text-[11px] bg-white/10 rounded-xl p-2">
+            <div>
+              <div class="text-slate-300">거치기간</div>
+              <div class="font-bold">5년 (이자만)</div>
+            </div>
+            <div>
+              <div class="text-slate-300">상환기간</div>
+              <div class="font-bold">10년 (원리금)</div>
+            </div>
+            <div>
+              <div class="text-slate-300">금리</div>
+              <div class="font-bold">연 2.0%</div>
+            </div>
+          </div>
+          <p class="text-[11px] text-amber-300 mt-2.5">※ 중복수혜 불가. 15년 만기(거치5+상환10) 완료 후 재대출 가능합니다.</p>
+        </div>
+
+        <div id="bank-status-box" class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3"></div>
+      </div>
+
+      <!-- TAB 4: MULTIPLAYER (GLOBAL CHAT & P2P MARKETPLACE) -->
+      <div id="tab-multi" class="tab-panel hidden flex-1 flex flex-col overflow-hidden">
+        <!-- Sub-tabs -->
+        <div class="flex border-b border-slate-200 bg-slate-50 px-3 pt-2 gap-2 text-xs font-bold">
+          <button onclick="switchMultiSub('chat')" data-sub="chat" class="msub-btn px-3 py-1.5 rounded-t-lg bg-white border border-b-0 border-slate-200 text-emerald-700">💬 실시간 채팅</button>
+          <button onclick="switchMultiSub('market')" data-sub="market" class="msub-btn px-3 py-1.5 rounded-t-lg text-slate-600 hover:bg-slate-100">🤝 유저 간 장터</button>
+        </div>
+
+        <!-- Global Chat -->
+        <div id="multi-chat" class="flex-1 flex flex-col p-3 overflow-hidden">
+          <div id="chat-messages" class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs bg-slate-50 rounded-xl p-2.5 border border-slate-200"></div>
+          <form onsubmit="sendChatMessage(event)" class="mt-2.5 flex gap-2">
+            <input id="chat-input" type="text" maxlength="150" placeholder="다른 농장주들과 채팅하세요..." class="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">전송</button>
+          </form>
+        </div>
+
+        <!-- User-to-User Marketplace -->
+        <div id="multi-market" class="hidden flex-1 flex flex-col p-3 overflow-y-auto space-y-3">
+          <!-- Create Listing Form -->
+          <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+            <div class="text-xs font-bold text-amber-900">📦 내 물품 판매 등록 (씨앗 / 비료 / 중고 농기계)</div>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <select id="market-type" onchange="populateMarketItems()" class="border border-amber-300 rounded-lg px-2 py-1.5 bg-white font-semibold">
+                <option value="seed">씨앗</option>
+                <option value="fert">비료</option>
+                <option value="machinery">보유 농기계 (중고)</option>
+              </select>
+              <select id="market-item" class="border border-amber-300 rounded-lg px-2 py-1.5 bg-white font-semibold"></select>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <input id="market-qty" type="number" min="1" value="1" placeholder="수량" class="border border-amber-300 rounded-lg px-2 py-1.5 bg-white" />
+              <input id="market-price" type="number" min="1000" step="1000" placeholder="판매 총액 (원)" class="border border-amber-300 rounded-lg px-2 py-1.5 bg-white" />
+            </div>
+            <button onclick="createMarketListing()" class="w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm">장터에 등록하기</button>
+          </div>
+
+          <!-- Active Listings -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <h4 class="text-xs font-bold text-slate-700">🔥 현재 거래중인 매물</h4>
+              <span id="market-status-note" class="text-[10px] text-slate-500">실시간 동기화</span>
+            </div>
+            <div id="market-listings" class="space-y-2"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toast-container" class="fixed top-20 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- NICKNAME MODAL -->
+  <div id="nickname-modal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3">
+      <h3 class="text-base font-bold text-slate-900">농장주 닉네임 설정</h3>
+      <p class="text-xs text-slate-500">채팅 및 유저 간 거래 장터에 표시될 이름입니다.</p>
+      <input id="nickname-input" type="text" maxlength="16" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeNicknameModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">취소</button>
+        <button onclick="saveNickname()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FIREBASE & GAME SCRIPT -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, doc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // ==========================================
+    // 1. GAME CONSTANTS & SPECIFICATIONS
+    // ==========================================
+    const DAYS_PER_YEAR = 365;
+    const DEPRECIATION_DAYS = 10 * DAYS_PER_YEAR; // 10 years straight-line depreciation
+    const SOW_TO_FLOWER_DAYS = 40;
+    const FLOWER_TO_HARVEST_DAYS = 40; // Day 80 first harvest
+    const CONTINUOUS_HARVEST_DAYS = 80; // Days 80 to 160
+    const HARVEST_INTERVAL_DAYS = 4; // Every 4 days (20 harvests total)
+    const TOTAL_PLANT_LIFESPAN = SOW_TO_FLOWER_DAYS + FLOWER_TO_HARVEST_DAYS + CONTINUOUS_HARVEST_DAYS; // 160 days
+
+    const SEED_CATALOG = {
+      cherry: { id: 'cherry', name: '일반 방울토마토', emoji: '🍅', cost: 20000, salePrice: 8000, color: '#ef4444', desc: '무난하고 안정적인 수익' },
+      jujube: { id: 'jujube', name: '대추 방울토마토', emoji: '🍒', cost: 45000, salePrice: 16000, color: '#dc2626', desc: '달콤하고 상품성 우수' },
+      beefsteak: { id: 'beefsteak', name: '완숙 찰토마토', emoji: '🍎', cost: 80000, salePrice: 28000, color: '#b91c1c', desc: '높은 수확 단가' },
+      black: { id: 'black', name: '프리미엄 흑토마토', emoji: '🫐', cost: 150000, salePrice: 55000, color: '#581c87', desc: '최고급 품종, 고수익' }
+    };
+
+    const FERT_CATALOG = {
+      organic: { id: 'organic', name: '유기농 퇴비', emoji: '🌿', cost: 30000, speedMult: 1.2, bonusText: '+20%' },
+      compound: { id: 'compound', name: '복합 비료', emoji: '🧪', cost: 70000, speedMult: 1.5, bonusText: '+50%' },
+      premium: { id: 'premium', name: '프리미엄 촉진제', emoji: '✨', cost: 140000, speedMult: 2.0, bonusText: '+100%' }
+    };
+
+    const MACHINERY_CATALOG = {
+      tiller: { id: 'tiller', name: '관리기', emoji: '⚙️', cost: 5000000, bonusPct: 15, desc: '기본 토양 관리 및 작업속도 +15%' },
+      smallTractor: { id: 'smallTractor', name: '소형 트랙터', emoji: '🚜', cost: 20000000, bonusPct: 35, desc: '중규모 농장 효율 +35%' },
+      smartTractor: { id: 'smartTractor', name: '대형 스마트 트랙터', emoji: '🚛', cost: 80000000, bonusPct: 75, desc: '첨단 자동 제어 +75%' },
+      harvester: { id: 'harvester', name: '자동 수확기', emoji: '🤖', cost: 150000000, bonusPct: 120, desc: '최고 효율 수확기 +120%' }
+    };
+
+    // ==========================================
+    // 2. GAME STATE
+    // ==========================================
+    const state = {
+      cash: 10000000, // 1,000만원
+      totalGameDays: 0, // Continuous float: 1.0 = 1 in-game day (24 hours)
+      speed: 1, // 1x = 1 real minute per in-game day
+      paused: false,
+      activeTool: 'select',
+      selectedPlotIdx: null,
+      nickname: '농장주_' + Math.floor(100 + Math.random() * 900),
+      inventory: {
+        seeds: { cherry: 8, jujube: 2, beefsteak: 0, black: 0 },
+        ferts: { organic: 3, compound: 1, premium: 0 }
+      },
+      machinery: [], // { uid, typeId, purchasedDay }
+      workers: [],   // { uid, contractEndDay }
+      loan: null,    // { principal, initialPrincipal, startDay, phase, annualRate, lastInterestYear }
+      plots: []      // 64 plots (8x8)
+    };
+
+    // Initialize 8x8 plots: center 4x4 (rows 2..5, cols 2..5) unlocked
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const unlocked = r >= 2 && r <= 5 && c >= 2 && c <= 5;
+        state.plots.push({
+          idx: r * 8 + c,
+          row: r,
+          col: c,
+          unlocked,
+          seedId: null,
+          ageDays: 0,
+          fertId: null,
+          speedMult: 1.0,
+          lastHarvestAge: 0, // Tracks 4-day harvest intervals after day 80
+          readyHarvests: 0
+        });
+      }
+    }
+
+    // ==========================================
+    // 3. FIREBASE MULTIPLAYER SETUP
+    // ==========================================
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let appId = typeof __app_id !== 'undefined' ? __app_id : 'tomato-tycoon-app';
+    let localChats = [{ sender: '시스템', text: '토마토 타이쿤에 오신 것을 환영합니다! 농장을 경영하고 유저들과 소통해보세요.', time: '안내' }];
+    let localMarket = [];
+
+    async function initFirebase() {
+      try {
+        if (typeof __firebase_config === 'undefined') {
+          document.getElementById('ui-online-dot').style.background = '#f59e0b';
+          document.getElementById('market-status-note').textContent = '로컬 모드';
+          renderChat(localChats);
+          renderMarket(localMarket);
+          return;
+        }
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+        currentUser = auth.currentUser;
+        document.getElementById('ui-online-dot').style.background = '#10b981';
+
+        // Listen to Global Chat
+        const chatCol = collection(db, 'artifacts', appId, 'public', 'data', 'chats');
+        onSnapshot(chatCol, (snap) => {
+          const msgs = [];
+          snap.forEach(d => msgs.push({ id: d.id, ...d.data() }));
+          msgs.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+          renderChat(msgs.slice(-80));
+        }, () => {
+          renderChat(localChats);
+        });
+
+        // Listen to Marketplace Listings
+        const marketCol = collection(db, 'artifacts', appId, 'public', 'data', 'market_listings');
+        onSnapshot(marketCol, (snap) => {
+          const items = [];
+          snap.forEach(d => items.push({ id: d.id, ...d.data() }));
+          items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          renderMarket(items);
+        }, () => {
+          renderMarket(localMarket);
+        });
+      } catch (e) {
+        console.warn('Firebase init fallback:', e);
+        document.getElementById('ui-online-dot').style.background = '#f59e0b';
+        renderChat(localChats);
+        renderMarket(localMarket);
+      }
+    }
+
+    // ==========================================
+    // 4. HELPERS & FORMATTING
+    // ==========================================
+    function fmtKRW(num) {
+      return Math.round(num).toLocaleString('ko-KR') + '원';
+    }
+    function fmtShortDate(daysFloat) {
+      const totalDays = Math.floor(daysFloat);
+      const year = Math.floor(totalDays / DAYS_PER_YEAR) + 1;
+      const day = (totalDays % DAYS_PER_YEAR) + 1;
+      const dayFrac = daysFloat - totalDays;
+      const hour = Math.floor(dayFrac * 24);
+      const minute = Math.floor((dayFrac * 24 - hour) * 60);
+      return `${year}년 ${day}일 ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    }
+    function showToast(msg, type = 'info') {
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        info: 'bg-slate-800 text-white',
+        warn: 'bg-amber-600 text-white'
+      };
+      const el = document.createElement('div');
+      el.className = `toast-enter px-4 py-2.5 rounded-xl text-xs font-bold shadow-lg ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      const box = document.getElementById('toast-container');
+      box.appendChild(el);
+      setTimeout(() => el.remove(), 3200);
+    }
+
+    function getMachineryValue(m) {
+      const info = MACHINERY_CATALOG[m.typeId];
+      const ageDays = Math.max(0, state.totalGameDays - m.purchasedDay);
+      const remainingRatio = Math.max(0, 1 - ageDays / DEPRECIATION_DAYS);
+      return Math.round(info.cost * remainingRatio);
+    }
+
+    function getLandUnlockCost() {
+      const unlockedCount = state.plots.filter(p => p.unlocked).length;
+      return 1000000 + Math.max(0, unlockedCount - 16) * 250000;
+    }
+
+    function getMachineryBonusPct() {
+      return state.machinery.reduce((sum, m) => {
+        const ageDays = state.totalGameDays - m.purchasedDay;
+        if (ageDays >= DEPRECIATION_DAYS) return sum;
+        return sum + MACHINERY_CATALOG[m.typeId].bonusPct;
+      }, 0);
+    }
+
+    // ==========================================
+    // 5. CORE GAME LOOP (1 day = 60 real sec @ 1x)
+    // ==========================================
+    let lastTick = performance.now();
+    let workerAccum = 0;
+
+    function gameLoop(now) {
+      const realDtSec = Math.min(0.25, (now - lastTick) / 1000);
+      lastTick = now;
+
+      if (!state.paused) {
+        const gameDaysDelta = (realDtSec / 60) * state.speed; // 60 sec = 1 day at 1x
+        state.totalGameDays += gameDaysDelta;
+
+        // 1) Update crop growth
+        for (const p of state.plots) {
+          if (!p.seedId) continue;
+          const prevAge = p.ageDays;
+          p.ageDays += gameDaysDelta * p.speedMult;
+
+          // Continuous harvest check (Day 80 to 160, every 4 days)
+          if (p.ageDays >= SOW_TO_FLOWER_DAYS + FLOWER_TO_HARVEST_DAYS) {
+            const effectiveAge = Math.min(p.ageDays, TOTAL_PLANT_LIFESPAN);
+            const expectedHarvests = Math.floor((effectiveAge - 80) / HARVEST_INTERVAL_DAYS) + 1;
+            const prevExpected = prevAge >= 80 ? Math.floor((Math.min(prevAge, TOTAL_PLANT_LIFESPAN) - 80) / HARVEST_INTERVAL_DAYS) + 1 : 0;
+            if (expectedHarvests > prevExpected && p.lastHarvestAge < TOTAL_PLANT_LIFESPAN) {
+              p.readyHarvests += (expectedHarvests - prevExpected);
+              p.lastHarvestAge = effectiveAge;
+            }
+          }
+
+          // Wither after 160 days total lifespan
+          if (p.ageDays >= TOTAL_PLANT_LIFESPAN) {
+            if (p.readyHarvests > 0) {
+              // Auto-collect final ripe fruit on reset so player isn't harshly penalized
+              const seed = SEED_CATALOG[p.seedId];
+              state.cash += p.readyHarvests * seed.salePrice * 10;
+            }
+            p.seedId = null;
+            p.ageDays = 0;
+            p.fertId = null;
+            p.speedMult = 1.0;
+            p.lastHarvestAge = 0;
+            p.readyHarvests = 0;
+          }
+        }
+
+        // 2) Expire worker contracts
+        state.workers = state.workers.filter(w => w.contractEndDay > state.totalGameDays);
+
+        // 3) Automated Worker AI (if hired)
+        if (state.workers.length > 0) {
+          workerAccum += gameDaysDelta;
+          if (workerAccum >= 0.25) {
+            workerAccum = 0;
+            runWorkerAutomation();
+          }
+        }
+
+        // 4) Bank Loan annual processing
+        if (state.loan) {
+          const yearsPassed = Math.floor((state.totalGameDays - state.loan.startDay) / DAYS_PER_YEAR);
+          if (yearsPassed > state.loan.lastInterestYear) {
+            state.loan.lastInterestYear = yearsPassed;
+            processAnnualLoanPayment(yearsPassed);
+          }
+        }
+      }
+
+      updateUI();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function runWorkerAutomation() {
+      // Auto harvest
+      for (const p of state.plots) {
+        if (p.unlocked && p.readyHarvests > 0) {
+          harvestPlot(p.idx, true);
+        }
+      }
+      // Auto sow empty plots if seeds available
+      const availSeedId = Object.keys(state.inventory.seeds).find(id => state.inventory.seeds[id] > 0);
+      if (availSeedId) {
+        for (const p of state.plots) {
+          if (p.unlocked && !p.seedId && state.inventory.seeds[availSeedId] > 0) {
+            sowPlot(p.idx, availSeedId, true);
+          }
+        }
+      }
+      // Auto fertilize unfertilized planted plots
+      const availFertId = Object.keys(state.inventory.ferts).find(id => state.inventory.ferts[id] > 0);
+      if (availFertId) {
+        for (const p of state.plots) {
+          if (p.unlocked && p.seedId && !p.fertId && state.inventory.ferts[availFertId] > 0) {
+            fertilizePlot(p.idx, availFertId, true);
+          }
+        }
+      }
+    }
+
+    function processAnnualLoanPayment(yearNum) {
+      if (!state.loan) return;
+      const interest = Math.round(state.loan.principal * state.loan.annualRate);
+      if (yearNum <= 5) {
+        // 5-year grace period: interest only
+        state.loan.phase = '거치기간 (이자만 납부)';
+        state.cash -= interest;
+        showToast(`은행 대출 ${yearNum}년차 이자(${fmtKRW(interest)})가 납부되었습니다.`, 'warn');
+      } else if (yearNum <= 15) {
+        // 10-year repayment period: principal + interest
+        state.loan.phase = '상환기간 (원리금 상환)';
+        const principalPart = Math.round(state.loan.initialPrincipal / 10);
+        const payment = principalPart + interest;
+        state.loan.principal = Math.max(0, state.loan.principal - principalPart);
+        state.cash -= payment;
+        showToast(`은행 대출 ${yearNum}년차 원리금(${fmtKRW(payment)})이 상환되었습니다.`, 'warn');
+        if (yearNum >= 15 || state.loan.principal <= 0) {
+          state.loan = null;
+          showToast('축하합니다! 5억 대출이 전액 상환되어 재대출이 가능합니다.', 'success');
+        }
+      }
+    }
+
+    // ==========================================
+    // 6. PLOT ACTIONS
+    // ==========================================
+    function onPlotClick(idx) {
+      const p = state.plots[idx];
+      state.selectedPlotIdx = idx;
+
+      if (!p.unlocked) {
+        const cost = getLandUnlockCost();
+        if (state.cash < cost) {
+          showToast(`토지 구매 자금이 부족합니다. (필요: ${fmtKRW(cost)})`, 'error');
+          return;
+        }
+        state.cash -= cost;
+        p.unlocked = true;
+        showToast(`(${p.row + 1}, ${p.col + 1}) 구획을 ${fmtKRW(cost)}에 구매했습니다!`, 'success');
+        renderGrid();
+        renderInspector();
+        return;
+      }
+
+      if (state.activeTool === 'sow') {
+        sowPlot(idx, document.getElementById('select-seed').value);
+      } else if (state.activeTool === 'fertilize') {
+        fertilizePlot(idx, document.getElementById('select-fert').value);
+      } else if (state.activeTool === 'harvest') {
+        harvestPlot(idx);
+      }
+      renderGrid();
+      renderInspector();
+    }
+
+    function sowPlot(idx, seedId, silent = false) {
+      const p = state.plots[idx];
+      if (!p.unlocked || p.seedId) return;
+      if ((state.inventory.seeds[seedId] || 0) <= 0) {
+        if (!silent) showToast('선택한 씨앗 재고가 부족합니다. 상점에서 구매하세요.', 'error');
+        return;
+      }
+      state.inventory.seeds[seedId] -= 1;
+      p.seedId = seedId;
+      p.ageDays = 0;
+      p.fertId = null;
+      p.speedMult = 1.0 + (getMachineryBonusPct() * 0.002); // Machinery slightly boosts efficiency
+      p.lastHarvestAge = 0;
+      p.readyHarvests = 0;
+      if (!silent) showToast(`${SEED_CATALOG[seedId].name} 파종 완료!`, 'success');
+      renderFarmTab();
+    }
+
+    function fertilizePlot(idx, fertId, silent = false) {
+      const p = state.plots[idx];
+      if (!p.unlocked || !p.seedId) {
+        if (!silent) showToast('심어진 토마토가 있는 토지에만 비료를 줄 수 있습니다.', 'warn');
+        return;
+      }
+      if (p.fertId) {
+        if (!silent) showToast('이미 비료가 적용된 구획입니다.', 'info');
+        return;
+      }
+      if ((state.inventory.ferts[fertId] || 0) <= 0) {
+        if (!silent) showToast('선택한 비료 재고가 부족합니다.', 'error');
+        return;
+      }
+      state.inventory.ferts[fertId] -= 1;
+      p.fertId = fertId;
+      p.speedMult = FERT_CATALOG[fertId].speedMult + (getMachineryBonusPct() * 0.002);
+      if (!silent) showToast(`${FERT_CATALOG[fertId].name} 적용! 성장속도 향상됨`, 'success');
+      renderFarmTab();
+    }
+
+    function harvestPlot(idx, silent = false) {
+      const p = state.plots[idx];
+      if (!p.seedId || p.readyHarvests <= 0) return;
+      const seed = SEED_CATALOG[p.seedId];
+      const yieldUnits = p.readyHarvests * 10; // 10박스/수확
+      const revenue = yieldUnits * seed.salePrice;
+      state.cash += revenue;
+      p.readyHarvests = 0;
+      if (!silent) showToast(`${seed.name} 수확 완료! +${fmtKRW(revenue)}`, 'success');
+    }
+
+    window.harvestAllReady = () => {
+      let count = 0;
+      for (const p of state.plots) {
+        if (p.unlocked && p.readyHarvests > 0) {
+          harvestPlot(p.idx, true);
+          count++;
+        }
+      }
+      showToast(count > 0 ? `${count}개 구획 일괄 수확 완료!` : '수확 가능한 토마토가 없습니다.', count > 0 ? 'success' : 'info');
+      renderGrid();
+    };
+
+    window.plantAllEmpty = () => {
+      const seedId = document.getElementById('select-seed').value;
+      let count = 0;
+      for (const p of state.plots) {
+        if (p.unlocked && !p.seedId && (state.inventory.seeds[seedId] || 0) > 0) {
+          sowPlot(p.idx, seedId, true);
+          count++;
+        }
+      }
+      showToast(count > 0 ? `${count}개 구획에 일괄 파종 완료!` : '파종할 빈 토지 또는 씨앗이 부족합니다.', count > 0 ? 'success' : 'warn');
+      renderGrid();
+      renderFarmTab();
+    };
+
+    // ==========================================
+    // 7. SHOP & BANK ACTIONS
+    // ==========================================
+    window.buySeed = (seedId, qty = 5) => {
+      const cost = SEED_CATALOG[seedId].cost * qty;
+      if (state.cash < cost) return showToast('자금이 부족합니다.', 'error');
+      state.cash -= cost;
+      state.inventory.seeds[seedId] = (state.inventory.seeds[seedId] || 0) + qty;
+      showToast(`${SEED_CATALOG[seedId].name} ${qty}개 구매 완료!`, 'success');
+      renderFarmTab();
+    };
+
+    window.buyFert = (fertId, qty = 2) => {
+      const cost = FERT_CATALOG[fertId].cost * qty;
+      if (state.cash < cost) return showToast('자금이 부족합니다.', 'error');
+      state.cash -= cost;
+      state.inventory.ferts[fertId] = (state.inventory.ferts[fertId] || 0) + qty;
+      showToast(`${FERT_CATALOG[fertId].name} ${qty}개 구매 완료!`, 'success');
+      renderFarmTab();
+    };
+
+    window.buyMachinery = (typeId) => {
+      const info = MACHINERY_CATALOG[typeId];
+      if (state.cash < info.cost) return showToast('자금이 부족합니다.', 'error');
+      state.cash -= info.cost;
+      state.machinery.push({
+        uid: 'm_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        typeId,
+        purchasedDay: state.totalGameDays
+      });
+      showToast(`${info.name} 구매 완료! (10년 정액 감가상각 시작)`, 'success');
+      renderFarmTab();
+      populateMarketItems();
+    };
+
+    window.hireWorker = () => {
+      const cost = 30000000;
+      if (state.cash < cost) return showToast('인건비(3,000만원)가 부족합니다.', 'error');
+      state.cash -= cost;
+      state.workers.push({
+        uid: 'w_' + Date.now(),
+        contractEndDay: state.totalGameDays + DAYS_PER_YEAR
+      });
+      showToast('인력 1년 계약 완료! 파종부터 수확까지 자동 진행됩니다.', 'success');
+      renderFarmTab();
+    };
+
+    window.takeLoan = () => {
+      if (state.loan) return showToast('이미 대출 이용 중입니다. 중복수혜 불가합니다.', 'error');
+      state.cash += 500000000;
+      state.loan = {
+        principal: 500000000,
+        initialPrincipal: 500000000,
+        startDay: state.totalGameDays,
+        phase: '거치기간 (이자만 납부)',
+        annualRate: 0.02,
+        lastInterestYear: 0
+      };
+      showToast('5억원 대출이 실행되었습니다! (5년 거치 10년 상환 연 2%)', 'success');
+      renderBankTab();
+    };
+
+    window.repayLoanEarly = () => {
+      if (!state.loan) return;
+      if (state.cash < state.loan.principal) return showToast('조기상환할 잔액이 부족합니다.', 'error');
+      state.cash -= state.loan.principal;
+      state.loan = null;
+      showToast('대출 원금 전액 조기상환 완료! 재대출이 가능합니다.', 'success');
+      renderBankTab();
+    };
+
+    // ==========================================
+    // 8. MULTIPLAYER CHAT & MARKETPLACE
+    // ==========================================
+    window.sendChatMessage = async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      const payload = {
+        sender: state.nickname,
+        text,
+        createdAt: Date.now(),
+        time: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+      };
+      if (db && currentUser) {
+        try {
+          await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'chats'), payload);
+        } catch (err) {
+          localChats.push(payload);
+          renderChat(localChats);
+        }
+      } else {
+        localChats.push(payload);
+        renderChat(localChats);
+      }
+    };
+
+    window.populateMarketItems = () => {
+      const type = document.getElementById('market-type').value;
+      const sel = document.getElementById('market-item');
+      sel.innerHTML = '';
+      if (type === 'seed') {
+        Object.values(SEED_CATALOG).forEach(s => {
+          const qty = state.inventory.seeds[s.id] || 0;
+          sel.innerHTML += `<option value="${s.id}">${s.emoji} ${s.name} (보유:${qty})</option>`;
+        });
+      } else if (type === 'fert') {
+        Object.values(FERT_CATALOG).forEach(f => {
+          const qty = state.inventory.ferts[f.id] || 0;
+          sel.innerHTML += `<option value="${f.id}">${f.emoji} ${f.name} (보유:${qty})</option>`;
+        });
+      } else if (type === 'machinery') {
+        if (state.machinery.length === 0) {
+          sel.innerHTML = `<option value="">보유 농기계 없음</option>`;
+        } else {
+          state.machinery.forEach(m => {
+            const info = MACHINERY_CATALOG[m.typeId];
+            sel.innerHTML += `<option value="${m.uid}">${info.emoji} ${info.name} (잔존가 ${fmtKRW(getMachineryValue(m))})</option>`;
+          });
+        }
+      }
+    };
+
+    window.createMarketListing = async () => {
+      const type = document.getElementById('market-type').value;
+      const itemId = document.getElementById('market-item').value;
+      const qty = Math.max(1, parseInt(document.getElementById('market-qty').value || '1', 10));
+      const price = Math.max(1000, parseInt(document.getElementById('market-price').value || '0', 10));
+      if (!itemId || !price) return showToast('물품과 판매 가격을 확인하세요.', 'error');
+
+      let itemName = '';
+      let extra = {};
+      if (type === 'seed') {
+        if ((state.inventory.seeds[itemId] || 0) < qty) return showToast('보유 씨앗 수량이 부족합니다.', 'error');
+        state.inventory.seeds[itemId] -= qty;
+        itemName = SEED_CATALOG[itemId].name;
+      } else if (type === 'fert') {
+        if ((state.inventory.ferts[itemId] || 0) < qty) return showToast('보유 비료 수량이 부족합니다.', 'error');
+        state.inventory.ferts[itemId] -= qty;
+        itemName = FERT_CATALOG[itemId].name;
+      } else if (type === 'machinery') {
+        const mIdx = state.machinery.findIndex(m => m.uid === itemId);
+        if (mIdx === -1) return showToast('보유 농기계를 찾을 수 없습니다.', 'error');
+        const removed = state.machinery.splice(mIdx, 1)[0];
+        itemName = MACHINERY_CATALOG[removed.typeId].name + ' (중고)';
+        extra = { typeId: removed.typeId, purchasedDay: removed.purchasedDay };
+      }
+
+      const listing = {
+        seller: state.nickname,
+        sellerId: currentUser?.uid || 'local',
+        type,
+        itemId,
+        itemName,
+        qty: type === 'machinery' ? 1 : qty,
+        price,
+        createdAt: Date.now(),
+        ...extra
+      };
+
+      if (db && currentUser) {
+        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'market_listings'), listing);
+      } else {
+        localMarket.unshift({ id: 'lm_' + Date.now(), ...listing });
+        renderMarket(localMarket);
+      }
+      showToast('장터에 물품이 등록되었습니다!', 'success');
+      renderFarmTab();
+      populateMarketItems();
+    };
+
+    window.buyMarketListing = async (listing) => {
+      if (state.cash < listing.price) return showToast('구매 자금이 부족합니다.', 'error');
+      state.cash -= listing.price;
+      if (listing.type === 'seed') {
+        state.inventory.seeds[listing.itemId] = (state.inventory.seeds[listing.itemId] || 0) + listing.qty;
+      } else if (listing.type === 'fert') {
+        state.inventory.ferts[listing.itemId] = (state.inventory.ferts[listing.itemId] || 0) + listing.qty;
+      } else if (listing.type === 'machinery') {
+        state.machinery.push({
+          uid: 'm_' + Date.now(),
+          typeId: listing.typeId,
+          purchasedDay: listing.purchasedDay || state.totalGameDays
+        });
+      }
+
+      if (db && currentUser && listing.id) {
+        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'market_listings', listing.id));
+      } else {
+        localMarket = localMarket.filter(x => x.id !== listing.id);
+        renderMarket(localMarket);
+      }
+      showToast(`${listing.itemName} 구매 완료!`, 'success');
+      renderFarmTab();
+      populateMarketItems();
+    };
+
+    // ==========================================
+    // 9. UI RENDERING
+    // ==========================================
+    function renderGrid() {
+      const container = document.getElementById('farm-grid');
+      if (!container.hasChildNodes()) {
+        state.plots.forEach(p => {
+          const tile = document.createElement('button');
+          tile.id = `plot-${p.idx}`;
+          tile.className = 'plot-tile rounded-xl border border-black/10 flex flex-col items-center justify-center p-1 text-center cursor-pointer';
+          tile.onclick = () => onPlotClick(p.idx);
+          container.appendChild(tile);
+        });
+      }
+
+      let unlockedCount = 0;
+      for (const p of state.plots) {
+        const el = document.getElementById(`plot-${p.idx}`);
+        if (!p.unlocked) {
+          el.className = 'plot-tile plot-locked rounded-xl border border-slate-300 flex flex-col items-center justify-center p-0.5 text-[10px] text-slate-600 font-bold';
+          el.innerHTML = `<span>🔒</span><span class="hidden sm:inline">${Math.round(getLandUnlockCost() / 10000)}만</span>`;
+          continue;
+        }
+        unlockedCount++;
+        const isSelected = state.selectedPlotIdx === p.idx ? 'ring-2 ring-amber-400 ring-offset-1' : '';
+
+        if (!p.seedId) {
+          el.className = `plot-tile plot-soil rounded-xl border border-amber-900/40 flex flex-col items-center justify-center ${isSelected}`;
+          el.innerHTML = `<span class="text-white/40 text-xs">+</span>`;
+        } else {
+          const seed = SEED_CATALOG[p.seedId];
+          const pct = Math.min(100, Math.round((p.ageDays / TOTAL_PLANT_LIFESPAN) * 100));
+          let stageClass = 'plot-planted';
+          let icon = '🌱';
+          let extra = '';
+          if (p.ageDays >= SOW_TO_FLOWER_DAYS && p.ageDays < 80) {
+            stageClass = 'plot-flowering';
+            icon = '🌼';
+          } else if (p.ageDays >= 80) {
+            stageClass = p.readyHarvests > 0 ? 'plot-harvest' : 'plot-flowering';
+            icon = p.readyHarvests > 0 ? seed.emoji : '🍃';
+            if (p.readyHarvests > 0) extra = `<span class="absolute top-0.5 right-0.5 bg-red-600 text-white text-[9px] font-black rounded-full px-1 leading-tight">${p.readyHarvests}</span>`;
+          }
+          const fertDot = p.fertId ? `<span class="absolute top-0.5 left-0.5 text-[10px]">✨</span>` : '';
+          el.className = `plot-tile ${stageClass} rounded-xl border border-black/20 flex flex-col items-center justify-center ${isSelected}`;
+          el.innerHTML = `${fertDot}${extra}<span class="text-lg sm:text-2xl ${p.readyHarvests > 0 ? 'harvest-ready-icon' : ''}">${icon}</span><div class="w-4/5 h-1 bg-black/30 rounded-full overflow-hidden mt-0.5"><div class="h-full bg-amber-300" style="width:${pct}%"></div></div>`;
+        }
+      }
+      document.getElementById('ui-unlocked-count').textContent = unlockedCount;
+    }
+
+    function renderInspector() {
+      const titleEl = document.getElementById('inspector-title');
+      const bodyEl = document.getElementById('inspector-body');
+      const actEl = document.getElementById('inspector-actions');
+      actEl.innerHTML = '';
+
+      if (state.selectedPlotIdx === null) return;
+      const p = state.plots[state.selectedPlotIdx];
+      if (!p.unlocked) {
+        titleEl.textContent = `잠긴 구획 (${p.row + 1}, ${p.col + 1})`;
+        bodyEl.textContent = `클릭하여 ${fmtKRW(getLandUnlockCost())}에 확장 구매할 수 있습니다.`;
+        return;
+      }
+      if (!p.seedId) {
+        titleEl.textContent = `빈 토지 (${p.row + 1}, ${p.col + 1})`;
+        bodyEl.textContent = '파종 도구 또는 오른쪽 버튼으로 토마토 씨앗을 심으세요.';
+        actEl.innerHTML = `<button onclick="sowPlot(${p.idx}, document.getElementById('select-seed').value); renderGrid(); renderInspector();" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold">파종하기</button>`;
+        return;
+      }
+      const seed = SEED_CATALOG[p.seedId];
+      let stageText = p.ageDays < 40 ? '파종 → 개화 진행중 (40일)' : p.ageDays < 80 ? '개화 → 첫 수확 진행중 (80일)' : '연속 수확 기간 (80~160일, 4일 주기)';
+      titleEl.textContent = `${seed.emoji} ${seed.name} (${p.row + 1}, ${p.col + 1})`;
+      bodyEl.innerHTML = `생육 일수: <strong>${p.ageDays.toFixed(1)}일</strong> / 160일 · 상태: <strong>${stageText}</strong> · 속도배율: <strong>${p.speedMult.toFixed(2)}x</strong> · 수확대기: <strong class="text-red-600">${p.readyHarvests}회</strong>`;
+      if (!p.fertId) {
+        actEl.innerHTML += `<button onclick="fertilizePlot(${p.idx}, document.getElementById('select-fert').value); renderGrid(); renderInspector();" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white text-xs font-bold">비료 주기</button>`;
+      }
+      if (p.readyHarvests > 0) {
+        actEl.innerHTML += `<button onclick="harvestPlot(${p.idx}); renderGrid(); renderInspector();" class="px-2.5 py-1 rounded-lg bg-red-600 text-white text-xs font-bold">수확하기</button>`;
+      }
+    }
+
+    function renderFarmTab() {
+      // Seeds inv
+      const invSeeds = document.getElementById('inv-seeds');
+      invSeeds.innerHTML = Object.values(SEED_CATALOG).map(s => `
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 flex items-center justify-between text-xs">
+          <span>${s.emoji} ${s.name}</span>
+          <strong class="text-emerald-700">${state.inventory.seeds[s.id] || 0}개</strong>
+        </div>`).join('');
+
+      // Ferts inv
+      const invFerts = document.getElementById('inv-ferts');
+      invFerts.innerHTML = Object.values(FERT_CATALOG).map(f => `
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 flex items-center justify-between text-xs">
+          <span>${f.emoji} ${f.name}</span>
+          <strong class="text-sky-700">${state.inventory.ferts[f.id] || 0}개</strong>
+        </div>`).join('');
+
+      // Efficiency
+      document.getElementById('ui-machinery-bonus').textContent = `+${getMachineryBonusPct()}%`;
+      document.getElementById('ui-worker-status').textContent = state.workers.length > 0 ? `${state.workers.length}명 가동중` : '미고용';
+
+      // Machinery list with 10-year depreciation
+      const mList = document.getElementById('owned-machinery-list');
+      if (state.machinery.length === 0) {
+        mList.innerHTML = `<div class="text-xs text-slate-400 bg-slate-50 rounded-xl p-3 text-center">보유한 농기계가 없습니다. 상점에서 구매하세요.</div>`;
+      } else {
+        mList.innerHTML = state.machinery.map(m => {
+          const info = MACHINERY_CATALOG[m.typeId];
+          const ageDays = state.totalGameDays - m.purchasedDay;
+          const remDays = Math.max(0, DEPRECIATION_DAYS - ageDays);
+          const remYears = (remDays / DAYS_PER_YEAR).toFixed(1);
+          const val = getMachineryValue(m);
+          return `
+            <div class="border border-slate-200 rounded-xl p-2.5 text-xs bg-white">
+              <div class="flex justify-between font-bold">
+                <span>${info.emoji} ${info.name} (+${info.bonusPct}%)</span>
+                <span class="text-amber-700">잔존가: ${fmtKRW(val)}</span>
+              </div>
+              <div class="text-[11px] text-slate-500 mt-1 flex justify-between">
+                <span>구매가: ${fmtKRW(info.cost)}</span>
+                <span>잔여 내용연수: ${remYears}년 (${Math.floor(remDays)}일)</span>
+              </div>
+            </div>`;
+        }).join('');
+      }
+
+      // Workers list
+      const wList = document.getElementById('owned-workers-list');
+      if (state.workers.length === 0) {
+        wList.innerHTML = `<div class="text-xs text-slate-400 bg-slate-50 rounded-xl p-3 text-center">고용된 인력이 없습니다.</div>`;
+      } else {
+        wList.innerHTML = state.workers.map((w, i) => {
+          const rem = Math.max(0, Math.floor(w.contractEndDay - state.totalGameDays));
+          return `
+            <div class="border border-sky-200 bg-sky-50 rounded-xl p-2.5 flex justify-between items-center text-xs">
+              <span class="font-bold text-sky-950">👨‍🌾 농업 인력 #${i + 1} (자동화)</span>
+              <span class="text-sky-800 font-semibold">잔여 계약: ${rem}일</span>
+            </div>`;
+        }).join('');
+      }
+    }
+
+    function renderShopTab() {
+      document.getElementById('shop-seeds').innerHTML = Object.values(SEED_CATALOG).map(s => `
+        <div class="border border-slate-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+          <div>
+            <div class="font-bold text-slate-900">${s.emoji} ${s.name}</div>
+            <div class="text-[11px] text-slate-500">${s.desc} · 수확 단가 ${fmtKRW(s.salePrice)}/박스</div>
+          </div>
+          <button onclick="buySeed('${s.id}', 5)" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold shrink-0">5개 ${fmtKRW(s.cost * 5)}</button>
+        </div>`).join('');
+
+      document.getElementById('shop-ferts').innerHTML = Object.values(FERT_CATALOG).map(f => `
+        <div class="border border-slate-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+          <div>
+            <div class="font-bold text-slate-900">${f.emoji} ${f.name}</div>
+            <div class="text-[11px] text-slate-500">성장 속도 ${f.bonusText} 향상</div>
+          </div>
+          <button onclick="buyFert('${f.id}', 2)" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold shrink-0">2개 ${fmtKRW(f.cost * 2)}</button>
+        </div>`).join('');
+
+      document.getElementById('shop-machinery').innerHTML = Object.values(MACHINERY_CATALOG).map(m => `
+        <div class="border border-slate-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+          <div>
+            <div class="font-bold text-slate-900">${m.emoji} ${m.name}</div>
+            <div class="text-[11px] text-slate-500">${m.desc}</div>
+          </div>
+          <button onclick="buyMachinery('${m.id}')" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0">${fmtKRW(m.cost)}</button>
+        </div>`).join('');
+    }
+
+    function renderBankTab() {
+      const box = document.getElementById('bank-status-box');
+      if (!state.loan) {
+        box.innerHTML = `
+          <div class="text-sm font-bold text-slate-800">현재 대출 없음</div>
+          <p class="text-xs text-slate-600">5억원 농업경영자금 대출을 받을 수 있습니다. (5년 거치 10년 상환, 연 2%)</p>
+          <button onclick="takeLoan()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm">5억원 대출 실행</button>`;
+      } else {
+        const elapsedYears = (state.totalGameDays - state.loan.startDay) / DAYS_PER_YEAR;
+        const remYears = Math.max(0, 15 - elapsedYears).toFixed(1);
+        box.innerHTML = `
+          <div class="flex justify-between text-xs"><span class="text-slate-500">대출 상태</span><strong class="text-rose-700">${state.loan.phase}</strong></div>
+          <div class="flex justify-between text-xs"><span class="text-slate-500">남은 원금</span><strong class="text-slate-900">${fmtKRW(state.loan.principal)}</strong></div>
+          <div class="flex justify-between text-xs"><span class="text-slate-500">잔여 기간</span><strong>${remYears}년</strong></div>
+          <div class="flex justify-between text-xs"><span class="text-slate-500">연 이자율</span><strong>2.0%</strong></div>
+          <button onclick="repayLoanEarly()" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold mt-2">원금 전액 조기상환</button>`;
+      }
+    }
+
+    function renderChat(msgs) {
+      const box = document.getElementById('chat-messages');
+      box.innerHTML = msgs.map(m => `
+        <div class="bg-white rounded-lg p-2 border border-slate-100 shadow-xs">
+          <div class="flex justify-between text-[10px] text-slate-400">
+            <strong class="text-emerald-700">${m.sender}</strong>
+            <span>${m.time || ''}</span>
+          </div>
+          <div class="text-xs text-slate-800 mt-0.5 break-words">${m.text}</div>
+        </div>`).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function renderMarket(items) {
+      const box = document.getElementById('market-listings');
+      if (items.length === 0) {
+        box.innerHTML = `<div class="text-xs text-slate-400 text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-200">등록된 매물이 없습니다. 첫 매물을 올려보세요!</div>`;
+        return;
+      }
+      box.innerHTML = items.map(it => {
+        const json = JSON.stringify(it).replace(/"/g, '&quot;');
+        return `
+          <div class="border border-slate-200 rounded-xl p-2.5 bg-white flex items-center justify-between gap-2 text-xs">
+            <div>
+              <div class="font-bold text-slate-900">${it.itemName} × ${it.qty}</div>
+              <div class="text-[11px] text-slate-500">판매자: ${it.seller}</div>
+            </div>
+            <button onclick="buyMarketListing(${json})" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0">${fmtKRW(it.price)} 구매</button>
+          </div>`;
+      }).join('');
+    }
+
+    function updateUI() {
+      document.getElementById('ui-date').textContent = fmtShortDate(state.totalGameDays);
+      document.getElementById('ui-day-progress').style.width = `${((state.totalGameDays % 1) * 100).toFixed(1)}%`;
+      document.getElementById('ui-cash').textContent = fmtKRW(state.cash);
+      document.getElementById('ui-loan').textContent = state.loan ? fmtKRW(state.loan.principal) : '0원';
+      document.getElementById('ui-assets').textContent = `인력 ${state.workers.length}명 · 농기계 ${state.machinery.length}대`;
+      renderGrid();
+      if (state.selectedPlotIdx !== null) renderInspector();
+    }
+
+    // ==========================================
+    // 10. UI CONTROLS & INIT
+    // ==========================================
+    window.togglePause = () => {
+      state.paused = !state.paused;
+      const btn = document.getElementById('btn-pause');
+      btn.textContent = state.paused ? '▶ 재개' : '⏸ 정지';
+    };
+
+    window.setSpeed = (s) => {
+      state.speed = s;
+      document.querySelectorAll('.speed-btn').forEach(b => {
+        const active = parseInt(b.dataset.speed, 10) === s;
+        b.className = active
+          ? 'speed-btn px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-600 text-white'
+          : 'speed-btn px-2 py-0.5 rounded text-[11px] font-bold text-emerald-800 hover:bg-emerald-50';
+      });
+    };
+
+    window.setTool = (t) => {
+      state.activeTool = t;
+      document.querySelectorAll('.tool-btn').forEach(b => {
+        const active = b.dataset.tool === t;
+        b.className = active
+          ? 'tool-btn px-3 py-1.5 rounded-lg font-bold bg-slate-800 text-white'
+          : 'tool-btn px-3 py-1.5 rounded-lg font-bold bg-slate-100 text-slate-700 hover:bg-slate-200';
+      });
+    };
+
+    window.switchTab = (tab) => {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById('tab-' + tab).classList.remove('hidden');
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const active = b.dataset.tab === tab;
+        b.className = active
+          ? 'tab-btn py-3 px-2 border-b-2 border-emerald-600 text-emerald-800 bg-white'
+          : 'tab-btn py-3 px-2 border-b-2 border-transparent text-slate-600 hover:bg-slate-100';
+      });
+      if (tab === 'bank') renderBankTab();
+      if (tab === 'farm') renderFarmTab();
+      if (tab === 'multi') populateMarketItems();
+    };
+
+    window.switchMultiSub = (sub) => {
+      document.getElementById('multi-chat').classList.toggle('hidden', sub !== 'chat');
+      document.getElementById('multi-market').classList.toggle('hidden', sub !== 'market');
+      document.querySelectorAll('.msub-btn').forEach(b => {
+        const active = b.dataset.sub === sub;
+        b.className = active
+          ? 'msub-btn px-3 py-1.5 rounded-t-lg bg-white border border-b-0 border-slate-200 text-emerald-700'
+          : 'msub-btn px-3 py-1.5 rounded-t-lg text-slate-600 hover:bg-slate-100';
+      });
+    };
+
+    window.openNicknameModal = () => {
+      document.getElementById('nickname-input').value = state.nickname;
+      document.getElementById('nickname-modal').classList.remove('hidden');
+    };
+    window.closeNicknameModal = () => document.getElementById('nickname-modal').classList.add('hidden');
+    window.saveNickname = () => {
+      const val = document.getElementById('nickname-input').value.trim();
+      if (val) {
+        state.nickname = val;
+        document.getElementById('ui-nickname').textContent = val;
+        showToast(`닉네임이 '${val}'(으)로 변경되었습니다.`, 'success');
+      }
+      closeNicknameModal();
+    };
+
+    // Populate top tool selects
+    document.getElementById('select-seed').innerHTML = Object.values(SEED_CATALOG).map(s => `<option value="${s.id}">${s.emoji} ${s.name}</option>`).join('');
+    document.getElementById('select-fert').innerHTML = Object.values(FERT_CATALOG).map(f => `<option value="${f.id}">${f.emoji} ${f.name} (${f.bonusText})</option>`).join('');
+    document.getElementById('ui-nickname').textContent = state.nickname;
+
+    renderShopTab();
+    renderFarmTab();
+    renderBankTab();
+    renderGrid();
+    populateMarketItems();
+    initFirebase();
+    requestAnimationFrame(gameLoop);
+  </script>
+</body>
+</html>
